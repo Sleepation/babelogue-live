@@ -12,6 +12,11 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore")
 
+    # --- Sessions limit ---
+    max_ws_per_session: int = 5 
+    max_ws_total: int = 10  # max concurrent sessions (each session is a separate conversation with the GPU box)
+
+
     # --- Audio processing service (the GPU box, see API_PCGPU.md) ---
     audio_service_url: str = "http://localhost:8001"
     audio_service_timeout_s: float = 30.0

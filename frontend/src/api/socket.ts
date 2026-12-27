@@ -6,6 +6,7 @@ import type { ClientMessage, ServerMessage } from './protocol'
 
 const RETRY_MS = 1500
 const SESSION_NOT_FOUND = 4404 // close code from the backend (sessions live in memory: lost on restart)
+const TOO_MANY_CONNECTIONS = 4429 // close code from the backend (too many WebSocket connections)
 
 export class SessionSocket {
   private ws: WebSocket | null = null
@@ -63,6 +64,9 @@ export class SessionSocket {
       if (e.code === SESSION_NOT_FOUND) {
         this.closed = true // retrying can't help
         this.onSessionGone()
+      } else if (e.code === TOO_MANY_CONNECTIONS) {
+        this.closed = true // stop retrying
+        this.onMessage({ type: 'error', message: 'Too many people are connected. Try again later.' })
       } else {
         setTimeout(() => this.connect(), RETRY_MS) // network blip / backend restarting
       }

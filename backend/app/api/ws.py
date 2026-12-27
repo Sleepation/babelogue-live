@@ -24,6 +24,14 @@ async def session_socket(ws: WebSocket, session_id: str):
         return
 
     await ws.accept()
+
+    settings = session.services.settings
+    total = sum(len(s.clients) for s in ws.app.state.sessions.sessions.values())
+    if len(session.clients) >= settings.max_ws_per_session or total >= settings.max_ws_total:
+        await ws.close(code=4429, reason="too many connections")
+        return
+    session.clients.add(ws)
+
     session.clients.add(ws)
     await ws.send_text(session.state().model_dump_json())
     try:
