@@ -63,6 +63,7 @@ ClientMessage = Annotated[TextMessageIn | SpeakerReassignIn | FlushIn, Field(dis
 
 # ---------- server -> client ----------
 
+#Shows the current state of a session of a client when they connect/reconnect.
 class SessionStateOut(BaseModel):
     """Sent once on connect so a (re)connecting client can rebuild the screen."""
     type: Literal["session_state"] = "session_state"

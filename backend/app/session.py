@@ -8,7 +8,7 @@ Everything lives in RAM in one process: run uvicorn with a single worker.
             ─▶ translate once per distinct preferred language ─▶ broadcast to every client
 """
 
-import asyncio
+import asyncio #For asynchronous programming, allows concurrent execution of tasks.
 import logging
 import time
 import uuid
@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 def now_ms() -> float:
     return time.time() * 1000
 
-
+#This is created once at startup and used on every Session.
 @dataclass
 class Services:
     """Long-lived clients and models, created once at startup."""
@@ -46,7 +46,7 @@ class Services:
     translator: TranslationService
     tts: AzureTTS
 
-
+#This creates a Session object for each session when someone does a http request to create a session. It keeps track of all the sessions in memory.
 @dataclass
 class Session:
     id: str
@@ -85,15 +85,17 @@ class Session:
 
     # ---------- clients ----------
 
+    # Returns current state of session
     def state(self) -> SessionStateOut:
         return SessionStateOut(session_id=self.id, participants=list(self.participants.values()),
                                utterances=list(self.utterances.values()))
-
+    # Websockets part. Each Websocket is a client connected.
+    # Sends a message to every connected WebSocket client. If fails to receive message, then it removes the client.
     async def broadcast(self, msg: BaseModel) -> None:
-        data = msg.model_dump_json()
+        data = msg.model_dump_json() #Converts the Pydantic model to a JSON string representation.
         for ws in list(self.clients):
             try:
-                await ws.send_text(data)
+                await ws.send_text(data) #Sends the JSON string representation of the message to the WebSocket client. This is then sent to the frontend to be displayed in the chat bubbles.
             except Exception:
                 self.clients.discard(ws)
 
@@ -129,6 +131,7 @@ class Session:
     def _participant_of(self, utt: OpenUtterance) -> str | None:
         return utt.speaker_id if utt.speaker_id != UNKNOWN and utt.speaker_id in self.participants else None
 
+    # For live bubbles to show that messages are coming in live.
     async def _partial(self, utt: OpenUtterance) -> None:
         if utt.id in self._partial_busy:
             return  # Whisper is behind: skip this update rather than queueing a stale one
@@ -138,7 +141,7 @@ class Session:
             try:
                 text = (await self.services.transcriber.transcribe(utt.audio, partial=True)).text
             finally:
-                self._partial_busy.discard(utt.id)
+                self._partial_busy.discard(utt.id) # Remove the utterance ID from the set of busy partial transcriptions, allowing future partial updates for this utterance to be processed.
         if utt.id in self._closed:
             return  # finalization overtook this partial
         u = Utterance(id=utt.id, participant_id=self._participant_of(utt), status="live", source="voice",
@@ -147,6 +150,7 @@ class Session:
         self.utterances[utt.id] = u
         await self.broadcast(UtterancePartialOut(utterance=u))
 
+    # For finalized bubbles to show that the message is complete and ready for translation.
     async def _finalize(self, utt: OpenUtterance) -> None:
         self._closed.add(utt.id)
         tr = await self.services.transcriber.transcribe(utt.audio)
@@ -164,6 +168,7 @@ class Session:
         self.utterances[utt.id] = u
         await self.broadcast(UtteranceFinalOut(utterance=u))
 
+    # ---------- translation ----------
     async def _translate(self, text: str, source: str) -> dict[str, str]:
         try:
             return await self.services.translator.translate_many(text, source, self.target_languages())
@@ -172,6 +177,7 @@ class Session:
             await self.broadcast(ErrorOut(message=f"translation failed: {e}"))
             return {source: text}
 
+    # --------- text messages ----------
     async def add_text_message(self, participant_id: str, text: str) -> None:
         """Typing fallback: same translate -> display flow as speech."""
         p = self.participants.get(participant_id)
@@ -184,6 +190,7 @@ class Session:
         self.utterances[u.id] = u
         await self.broadcast(UtteranceFinalOut(utterance=u))
 
+    #--------- manual reassignment to another participant id ----------
     async def reassign(self, utterance_id: str, participant_id: str) -> None:
         """Manual one-tap fix when speaker ID got it wrong."""
         u = self.utterances.get(utterance_id)
@@ -201,16 +208,19 @@ class Session:
 
     # ---------- lifecycle ----------
 
+    # ---------- task management ----------
     def _spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
         self._tasks.add(task)
         task.add_done_callback(self._task_done)
 
+    # ---------- task shutdown ----------
     def _task_done(self, task: asyncio.Task) -> None:
         self._tasks.discard(task)
         if not task.cancelled() and task.exception() is not None:
             log.error("utterance task failed", exc_info=task.exception())
 
+    # ---------- session shutdown ----------
     async def close(self) -> None:
         self._worker.cancel()
         for t in list(self._tasks):

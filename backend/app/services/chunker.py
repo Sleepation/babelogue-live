@@ -27,6 +27,7 @@ class Chunker:
     def now(self) -> float:
         return self.total / self.rate
 
+    # Adds audio to the buffer
     def push(self, audio: np.ndarray) -> list[Chunk]:
         """Add audio, return every chunk that is now complete."""
         self._buf = np.concatenate([self._buf, audio])
@@ -38,6 +39,7 @@ class Chunker:
         self._trim()
         return chunks
 
+    # Flushes the buffer
     def flush(self) -> Chunk | None:
         """Mic stopped: return a chunk ending now if some audio was never sent, then restart the grid."""
         chunk = None
@@ -47,11 +49,13 @@ class Chunker:
         self._trim()
         return chunk
 
+    # Takes a slice of the buffer and returns it as a Chunk. The buffer is not modified, but the covered_end is updated to reflect that this chunk has been emitted.
     def _take(self, start: int, stop: int) -> Chunk:
         self._covered_end = max(self._covered_end, stop)
         a, b = start - self._buf_start, stop - self._buf_start
         return Chunk(audio=self._buf[a:b].copy(), offset=start / self.rate, end=stop / self.rate)
 
+    # Updates buffer to keep audio for future chunks
     def _trim(self) -> None:
         # Keep everything the next chunk needs, plus one chunk of history for flush().
         keep_from = min(self._next_start, max(0, self.total - self.chunk_n))

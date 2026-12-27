@@ -23,9 +23,9 @@ UNKNOWN = "unknown"
 class OpenUtterance:
     id: str
     speaker_id: str  # audio-service speaker id (= participant id) or UNKNOWN
-    start: float
+    start: float # start of the session timeline (seconds since the session started) of the utterance
     end: float
-    rate: int
+    rate: int # sample rate of the audio service (16 kHz) (in settings, sample_rate)
     _start_sample: int = 0
     _audio: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
 
@@ -40,28 +40,32 @@ class OpenUtterance:
     def duration(self) -> float:
         return self.end - self.start
 
+    # Responsible for merging new audio into existing audio.
+    #Global start is the start time of the utterance in the session timeline, audio is the audio data to be pasted into the utterance.
     def paste(self, g_start: float, audio: np.ndarray) -> None:
         """Write audio at its global position. Overlapping audio from a newer chunk overwrites older."""
         s = int(round(g_start * self.rate))
-        if s < self._start_sample:  # grow to the left
-            self._audio = np.concatenate([np.zeros(self._start_sample - s, np.float32), self._audio])
-            self._start_sample = s
-        i = s - self._start_sample
+        # Checks if the start sample of the new audio is growing on the left part (begin of utterance) of the existing audio, if so it pads the existing audio with zeros to accommodate the new audio. Then it pastes the new audio into the existing audio at the correct position based on the global start time.
+        if s < self._start_sample:  # pad to the left because there is new audio before the existing audio
+            self._audio = np.concatenate([np.zeros(self._start_sample - s, np.float32), self._audio]) #zero out the part that is the same as the new audio and concatenate it with the existing audio
+            self._start_sample = s #adds the new start sample to the utterance
+        i = s - self._start_sample # index into self._audio where the new audio should be pasted
         need = i + len(audio)
+        # Padding to the right if new audio is longer than existing audio's length.
         if need > len(self._audio):
             self._audio = np.pad(self._audio, (0, need - len(self._audio)))
         self._audio[i:need] = audio
         self.start = min(self.start, g_start)
         self.end = max(self.end, g_start + len(audio) / self.rate)
 
-
+# Checks for overlap between two time intervals.
 def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
     return max(0.0, min(a1, b1) - max(a0, b0))
 
 
 class UtteranceBuilder:
     def __init__(self, rate: int, merge_gap_s: float, finalize_silence_s: float, min_utterance_s: float):
-        self.rate = rate
+        self.rate = rate # rate is the same rate as the audio service, which is 16kHz by default
         self.merge_gap = merge_gap_s
         self.finalize_silence = finalize_silence_s
         self.min_dur = min_utterance_s
@@ -82,14 +86,18 @@ class UtteranceBuilder:
             # Unknown speech also skips anything finalized by anyone; known speech skips finalized unknowns.
             done = self._final_until.get(seg.speaker_id, 0.0)
             for s0, s1, spk in self._recent_final:
+                # If the segment overlaps a finalized utterance, and either the segment or the finalized utterance is unknown, update `done` to the end of the finalized utterance. This ensures that we don't include any audio that has already been finalized in a previous utterance.
                 if s0 < g1 and (seg.speaker_id == UNKNOWN or spk == UNKNOWN):
                     done = max(done, s1)
+            # If the segment is entirely in the finalized region
             if g1 <= done + 0.05:
                 continue
+            # If the segment starts before the finalized region
             if g0 < done:
                 audio = audio[int((done - g0) * self.rate):]
                 g0 = done
 
+            # Match this segment to an existing open utterance (same speaker, or unknown overlapping a known speaker).
             utt = self._match_open(seg.speaker_id, g0, g1)
             if utt is None:
                 # This speaker starts a new utterance; their previous one (if any) is over.
@@ -138,7 +146,10 @@ class UtteranceBuilder:
                 return unk
         return None
 
+    # Close an utterance: update the finalization state and the recent-final list.
     def _close(self, utt: OpenUtterance) -> OpenUtterance:
+        # Update the finalization state for this speaker: the end of their last final utterance is now at least utt.end.
         self._final_until[utt.speaker_id] = max(self._final_until.get(utt.speaker_id, 0.0), utt.end)
+        # Update the recent-final list: keep only the last 20 finalized utterances, so we don't grow this list indefinitely. This is used to avoid re-finalizing the same audio in overlapping chunks.
         self._recent_final = (self._recent_final + [(utt.start, utt.end, utt.speaker_id)])[-20:]
         return utt

@@ -39,17 +39,19 @@ class AzureTTS:
     async def close(self) -> None:
         await self._http.aclose()
 
+    # Synthesize text to speech in the requested language, returning the MP3 bytes. Caches results on disk by (text, language, voice) to avoid hitting the F0 quota.
     async def synthesize(self, text: str, language: str) -> bytes:
         lang = language.split("-")[0].lower()
         if lang not in VOICES:
             raise TTSError(f"no voice configured for language '{language}'")
         locale, voice = VOICES[lang]
-        key = hashlib.sha256(f"{voice}\n{text}".encode()).hexdigest()
+        key = hashlib.sha256(f"{voice}\n{text}".encode()).hexdigest() # key is for the cache file, based on the voice and text to avoid collisions
         path = self._cache / f"{key}.mp3"
+        # If speech file already exists, return it to avoid unecessary lock
         if path.exists():
             return path.read_bytes()
 
-        async with self._locks.setdefault(key, asyncio.Lock()):
+        async with self._locks.setdefault(key, asyncio.Lock()): # lock to avoid multiple concurrent requests for the same text and voice
             if path.exists():
                 return path.read_bytes()
             if not self._key:

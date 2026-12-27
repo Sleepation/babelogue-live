@@ -35,6 +35,7 @@ class AudioServiceClient:
     async def close(self) -> None:
         await self._http.aclose()
 
+    # Check for service availability. Returns a dict with "status" and "version".
     async def health(self) -> dict:
         r = await self._http.get("/health")
         r.raise_for_status()
@@ -44,14 +45,16 @@ class AudioServiceClient:
         r = await self._post("/conversations")
         return r["conversation_id"]
 
+    # end conversation with the given conversation id
     async def end_conversation(self, conversation_id: str) -> None:
         try:
-            await self._http.delete(f"/conversations/{conversation_id}")
+            await self._http.delete(f"/conversations/{conversation_id}") # conversation no longer exists
         except httpx.HTTPError:
             pass  # best effort: memory on the GPU box is temporary anyway
 
     async def register_speaker(self, conversation_id: str, speaker_id: str, audio: np.ndarray) -> dict:
         """audio: ~5 s of the participant's voice. Returns recording/speech durations."""
+        # give extra info about the converstation and registered speaker to the audio service
         return await self._post(
             f"/conversations/{conversation_id}/speakers",
             data={"speaker_id": speaker_id},
@@ -76,6 +79,7 @@ class AudioServiceClient:
             for s in body.get("segments", [])
         ]
 
+    # Post the conversation id
     async def _post(self, path: str, **kwargs) -> dict:
         try:
             r = await self._http.post(path, **kwargs)
