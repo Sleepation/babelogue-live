@@ -70,7 +70,8 @@ class ChunkCoordinator:
         offset = self._base + meta["start"]
         end = offset + len(audio) / rate
         self._latest_end = max(self._latest_end, end)
-        self._save(wav, offset, end)
+        # The saving is not needed anywhere else. Therefore, the saving can be removed for privacy concerns in the long term. Mostly used for debugging and testing.
+        # self._save(wav, offset, end)
         self.session.enqueue_chunk(Chunk(audio=audio, offset=offset, end=end))
 
     def mic_stopped(self) -> None:

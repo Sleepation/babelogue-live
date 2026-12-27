@@ -125,6 +125,7 @@ export function VoiceCalibration({ onComplete, onCancel }: VoiceCalibrationProps
         <h2 id="calib-title" className="text-lg font-bold">Voice calibration</h2>
         <p className="text-sm text-app-muted">
           Choose your preferred language, press the mic and speak for {RECORD_SECONDS} seconds so Babelogue can recognize your voice.
+          Your voice is processed by Groq and Azure to transcribe and translate. Recordings aren't saved. {/*The saving is not needed anywhere else. Therefore, the saving can be removed for privacy concerns in the long term. Mostly used for debugging and testing. */}
         </p>
 
         <select

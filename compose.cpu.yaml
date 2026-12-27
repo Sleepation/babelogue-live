@@ -1,0 +1,14 @@
+services:
+  audio-cpu:
+    build: ./backend/cpu_audio_service
+    restart: unless-stopped
+    expose:
+      - "8001"
+    networks:
+      - app_net
+
+  backend:
+    environment:
+      AUDIO_SERVICE_URL: http://audio-cpu:8001
+    depends_on:
+      - audio-cpu

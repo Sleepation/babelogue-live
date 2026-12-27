@@ -12,9 +12,9 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore")
 
-    # --- Sessions limit ---
-    max_ws_per_session: int = 5 
-    max_ws_total: int = 10  # max concurrent sessions (each session is a separate conversation with the GPU box)
+    # --- WebSocket connection limits ---
+    max_ws_per_session: int = 5  # browsers connected to one conversation
+    max_ws_total: int = 10  # browsers connected across all conversations
 
 
     # --- Audio processing service (the GPU box, see API_PCGPU.md) ---

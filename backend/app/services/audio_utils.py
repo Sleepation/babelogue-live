@@ -61,7 +61,7 @@ def from_wav_bytes(data: bytes, target_rate: int) -> np.ndarray:
     audio, rate = sf.read(io.BytesIO(data), dtype="float32", always_2d=True)
     return resample(audio.mean(axis=1), rate, target_rate)
 
-
+# Voice check in is cut to exactly 5 s (4.5-5.5 s is accepted). The GPU audio service expects a fixed-length sample.
 def fit_duration(audio: np.ndarray, rate: int, seconds: float) -> np.ndarray:
     """Trim or zero-pad to exactly `seconds` (voice check-in must be 4.5-5.5 s)."""
     n = int(round(seconds * rate))

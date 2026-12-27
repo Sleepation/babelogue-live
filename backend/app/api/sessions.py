@@ -73,7 +73,8 @@ async def check_in(
         await session.services.audio.register_speaker(session.conversation_id, participant.id, sample)
     except AudioServiceError as e:
         raise HTTPException(422, f"voice calibration failed: {e}")
-    save_voice_sample(session, participant, raw, audio_file.filename, to_wav_bytes(sample, rate))
+    # The saving is not needed anywhere else. Therefore, the saving can be removed for privacy concerns in the long term. Mostly used for debugging and testing.
+    # save_voice_sample(session, participant, raw, audio_file.filename, to_wav_bytes(sample, rate)) 
     await session.add_participant(participant)
     return participant
 
