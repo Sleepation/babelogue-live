@@ -48,13 +48,15 @@ class AzureTranslator(Translator):
     def __init__(self, settings: Settings):
         if not settings.azure_translator_key:
             raise RuntimeError("AZURE_TRANSLATOR_KEY is not set (backend/.env)")
-        self._url = settings.azure_translator_endpoint.rstrip("/") + "/translate"
-        self._headers = {"Ocp-Apim-Subscription-Key": settings.azure_translator_key, "Content-Type": "application/json"}
+        # Azure Translator API endpoint. Can use Azure Translator service.
+        self._url = settings.azure_translator_endpoint.rstrip("/") + "/translate" #Azure Translator API endpoint. Can use Azure Translator service.
+        self._headers = {"Ocp-Apim-Subscription-Key": settings.azure_translator_key, "Content-Type": "application/json"} #Headers for the HTTP request to Azure Translator API
         # Required for regional and multi-service resources, harmless for global ones
         if settings.azure_translator_region:
             self._headers["Ocp-Apim-Subscription-Region"] = settings.azure_translator_region
         self._http = httpx.AsyncClient(timeout=settings.azure_translator_timeout_s)
 
+    # Translate `text` into every language in `targets` (source language excluded). Returns a dict mapping each target language to the translated text.
     async def translate_many(self, text: str, source: str, targets: list[str]) -> dict[str, str]:
         params: list[tuple[str, str]] = [("api-version", "3.0")]
         if source:  # empty source -> let Azure auto-detect
@@ -88,13 +90,13 @@ class AzureTranslator(Translator):
                 problem = f"HTTP {r.status_code}"
             delay = 0.5 * 2**attempt
             log.warning("Azure Translator attempt %d failed (%s), retrying in %.1fs", attempt + 1, problem, delay)
-            await asyncio.sleep(delay)
+            await asyncio.sleep(delay) # avoids blocking execution while waiting for the next retry
         raise AssertionError("unreachable")
 
     async def close(self) -> None:
         await self._http.aclose()
 
-
+# Dummy translator for development without Azure: returns the text tagged with the target language.
 class EchoTranslator(Translator):
     """No-op for development without Azure: returns the text tagged with the target language."""
 
@@ -125,6 +127,6 @@ class TranslationService:
     async def close(self) -> None:
         await self.translator.close()
 
-
+# 1 time per app build. Initialize translator and initialize translation service with the translator. Returns a TranslationService instance.
 def build_translation_service(settings: Settings) -> TranslationService:
     return TranslationService(_BACKENDS[settings.translator_backend](settings))

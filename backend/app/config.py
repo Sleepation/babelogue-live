@@ -23,9 +23,9 @@ class Settings(BaseSettings):
     max_participants: int = 4
 
     # --- Utterance building ---
-    merge_gap_s: float = 0.8  # same-speaker segments closer than this join one utterance
-    finalize_silence_s: float = 0.7  # utterance closes when it stops this far before the newest audio
-    min_utterance_s: float = 0.4  # shorter utterances are dropped as noise
+    merge_gap_s: float = 0.8  # same-speaker segments closer than this join one utterance (1 speech line)
+    finalize_silence_s: float = 0.7  # utterance closes when it stops this long before the newest audio
+    min_utterance_s: float = 0.4  # shorter utterances are dropped as noise (Any short noise (less than 0.4s) is dropped)
 
     # --- Speech-to-text ---
     stt_backend: Literal["faster_whisper", "dummy", "groq"] = "dummy"
@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     translator_backend: Literal["azure", "echo"] = "azure"
     azure_translator_key: str = ""
     azure_translator_region: str = ""  # e.g. canadaeast; required for regional / multi-service keys
-    azure_translator_endpoint: str = "https://api.cognitive.microsofttranslator.com"
+    azure_translator_endpoint: str = "https://api.cognitive.microsofttranslator.com" #Microsoft Translator API endpoint. Can use Azure Translator service.
     azure_translator_timeout_s: float = 10.0
 
     # --- Azure AI Speech (TTS) ---
@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     # --- Server ---
     cors_origins: list[str] = ["http://localhost:5173"]
 
-
+#Creates Settings by default in the cache
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

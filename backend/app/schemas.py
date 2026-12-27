@@ -39,19 +39,20 @@ class Utterance(BaseModel):
 
 
 # ---------- client -> server ----------
-
+#Base Model is a class that provides data validation and serialization for Python objects. It can define structure and constraints for data. It defines the structure of data sent from client to server for WebSockets.
+#Text from client to server
 class TextMessageIn(BaseModel):
     type: Literal["text_message"]
     participant_id: str
     text: str = Field(min_length=1, max_length=2000)
 
-
+#Speaker reassignment from client to server (To see if it is needed) Is used when the speaker is not recognized or is deleted
 class SpeakerReassignIn(BaseModel):
     type: Literal["speaker_reassign"]
     utterance_id: str
     participant_id: str
 
-
+#Flush rest of mic from client to server
 class FlushIn(BaseModel):
     """Mic turned off: process whatever audio is buffered and close open bubbles."""
     type: Literal["flush"]

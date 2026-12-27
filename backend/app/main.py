@@ -4,7 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.cors import CORSMiddleware #Cross Origin Resource Sharing (CORS) is a security feature implemented by web browsers that restricts web pages from making requests to a different domain than the one that served the web page. This is done to prevent malicious websites from accessing sensitive data on other domains without the user's consent.
 
 from .api import sessions, tts, ws
 from .config import get_settings
@@ -32,7 +32,7 @@ async def lifespan(app: FastAPI):
     app.state.services = services
     app.state.sessions = SessionManager(services)
     log.info("ready (audio service: %s)", settings.audio_service_url)
-    yield
+    yield #Split between startup and shutdown of the application. The code before yield runs during startup, and the code after yield runs during shutdown.
     await app.state.sessions.close_all()
     await services.audio.close()
     if isinstance(services.transcriber, GroqTranscriber):
@@ -49,6 +49,7 @@ app.include_router(tts.router)
 app.include_router(ws.router)
 
 
+## Returns the status of the audio service, speech-to-text backend, translation service, and the number of active sessions.
 @app.get("/health")
 async def health(request: Request):
     services = request.app.state.services

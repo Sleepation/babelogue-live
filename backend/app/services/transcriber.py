@@ -37,6 +37,7 @@ class WhisperTranscriber(Transcriber):
                  settings.whisper_compute_type)
         self._model = WhisperModel(settings.whisper_model, device=settings.whisper_device,
                                    compute_type=settings.whisper_compute_type)
+        # locks to 1 transcriber per model instance, because faster-whisper is not thread-safe
         self._lock = threading.Lock()  # one model instance: run one inference at a time
 
     async def transcribe(self, audio: np.ndarray, *, partial: bool = False, language: str | None = None) -> Transcript:
@@ -79,7 +80,7 @@ class GroqTranscriber(Transcriber):
 
     async def transcribe(
         self,
-        audio: np.ndarray,
+        audio: np.ndarray, # n-dimensional array representing the audio waveform
         *,
         partial: bool = False,
         language: str | None = None,
@@ -98,6 +99,7 @@ class GroqTranscriber(Transcriber):
         if language:
             data["language"] = language
 
+#Waiting what the ai thinks the language is and then returning the transcript with the detected language and text.
         response = await self.client.post(
             "/openai/v1/audio/transcriptions",
             data=data,
@@ -118,7 +120,7 @@ class GroqTranscriber(Transcriber):
         language = None
         if detected:
             try:
-                language = langcodes.find(detected).language
+                language = langcodes.find(detected).language #Finding the language code for the detected language
             except (LookupError, ValueError):
                 pass
 
@@ -130,7 +132,7 @@ class GroqTranscriber(Transcriber):
     async def close(self):
         await self.client.aclose()
 
-
+# Dummy transcriber for testing.
 def build_transcriber(settings: Settings) -> Transcriber:
     if settings.stt_backend == "dummy":
         return DummyTranscriber()

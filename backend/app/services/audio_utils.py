@@ -12,7 +12,7 @@ def pcm16_to_float(data: bytes) -> np.ndarray:
     """Raw 16-bit little-endian PCM (what the browser streams over the WebSocket) -> float32."""
     return np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768.0
 
-
+# src is sampling rate of the input audio, dst is the desired sampling rate of the output audio
 def resample(audio: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
     if src_rate == dst_rate:
         return audio
@@ -49,14 +49,14 @@ def _decode_with_av(data: bytes) -> tuple[np.ndarray, int]:
     audio = np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
     return audio.astype(np.float32), resampler.rate
 
-
+# Convert float32 mono audio to WAV bytes (16-bit PCM) and back, resampling if necessary.
 def to_wav_bytes(audio: np.ndarray, rate: int) -> bytes:
     """float32 mono -> 16-bit PCM WAV, the format the audio service expects."""
     buf = io.BytesIO()
     sf.write(buf, np.clip(audio, -1.0, 1.0), rate, format="WAV", subtype="PCM_16")
     return buf.getvalue()
 
-
+# Convert WAV bytes (16-bit PCM) to float32 mono audio, resampling if necessary.
 def from_wav_bytes(data: bytes, target_rate: int) -> np.ndarray:
     audio, rate = sf.read(io.BytesIO(data), dtype="float32", always_2d=True)
     return resample(audio.mean(axis=1), rate, target_rate)
