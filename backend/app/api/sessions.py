@@ -3,7 +3,8 @@
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Form, HTTPException, Request, UploadFile #API router for managing sessions, participants, and transcripts in a FastAPI application. It provides endpoints for creating and ending sessions, checking in participants with voice samples, and retrieving the transcript log of finalized utterances.
+#Router handles http requests related to sessions, participants, and transcripts. It provides endpoints for creating and ending sessions, checking in participants with voice samples, and retrieving the transcript log of finalized utterances.
 
 from ..schemas import Participant, SessionCreated, Utterance
 from ..services.audio_service import AudioServiceError
@@ -19,13 +20,14 @@ def manager(request: Request) -> SessionManager:
     return request.app.state.sessions
 
 
+#Gets session id from a Request
 def get_session(request: Request, session_id: str) -> Session:
     session = manager(request).get(session_id)
     if session is None:
         raise HTTPException(404, "session not found")
     return session
 
-
+#Posts the Request to create a session and returns the session id
 @router.post("", response_model=SessionCreated)
 async def create_session(request: Request):
     try:
@@ -34,14 +36,14 @@ async def create_session(request: Request):
         raise HTTPException(502, str(e))
     return SessionCreated(session_id=session.id)
 
-
+# Deletes the session with the given session id
 @router.delete("/{session_id}")
 async def end_session(request: Request, session_id: str):
     if not await manager(request).end(session_id):
         raise HTTPException(404, "session not found")
     return {"session_id": session_id, "status": "ended"}
 
-
+# Adds a participant to the session with the given session id, name, language, and audio file. The audio file is decoded and registered with the GPU audio service for speaker identification. The participant is assigned a color slot and their voice sample is saved on disk.
 @router.post("/{session_id}/participants", response_model=Participant)
 async def check_in(
     request: Request,
@@ -87,12 +89,13 @@ def save_voice_sample(session: Session, p: Participant, raw: bytes, filename: st
     (folder / f"{p.id}.wav").write_bytes(wav)
 
 
+# Remove a participant from the session.
 @router.delete("/{session_id}/participants/{participant_id}")
 async def remove_participant(request: Request, session_id: str, participant_id: str):
     await get_session(request, session_id).remove_participant(participant_id)
     return {"participant_id": participant_id, "status": "removed"}
 
-
+# Get the transcript of finalized utterances for the session.
 @router.get("/{session_id}/transcript", response_model=list[Utterance])
 async def transcript(request: Request, session_id: str):
     """Full conversation history (finalized messages only)."""
