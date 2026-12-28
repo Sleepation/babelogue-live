@@ -1,19 +1,24 @@
 """REST: create/end a session, voice check-in, transcript log."""
 
+import logging
 import uuid
 from pathlib import Path
 
+import numpy as np
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile #API router for managing sessions, participants, and transcripts in a FastAPI application. It provides endpoints for creating and ending sessions, checking in participants with voice samples, and retrieving the transcript log of finalized utterances.
 #Router handles http requests related to sessions, participants, and transcripts. It provides endpoints for creating and ending sessions, checking in participants with voice samples, and retrieving the transcript log of finalized utterances.
 
 from ..access import access_of, check_rate, visitor
 from ..schemas import Participant, SessionCreated, Utterance
 from ..services.audio_service import AudioServiceError
-from ..services.audio_utils import decode_any, fit_duration, to_wav_bytes
+from ..services.audio_utils import boost_quiet, decode_any, fit_duration, loudest_window, to_wav_bytes
 from ..session import Session, SessionManager, TooManySessions
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
+log = logging.getLogger(__name__)
+
+SILENT_PEAK = 0.003  # below this the microphone sent (almost) nothing
 MAX_UPLOAD_BYTES = 2_000_000  # a 10 s check-in .wav is about 320 KB
 CHECKIN_SECONDS = 5.0  # the recording is padded/trimmed to exactly this length
 
@@ -74,12 +79,19 @@ async def check_in(
         raise HTTPException(400, f"could not decode audio: {e}")
 
     participant = Participant(id=f"p{slot}-{uuid.uuid4().hex[:6]}", name=name, language=language, slot=slot)
-    sample = fit_duration(audio, rate, CHECKIN_SECONDS)
+    peak = float(np.abs(audio).max()) if len(audio) else 0.0
+    log.info("check-in recording: %.1f s, peak level %.4f", len(audio) / rate, peak)
+    if peak < SILENT_PEAK:
+        raise HTTPException(422, "your microphone recorded silence. Check that it isn't muted and that the browser "
+                                 "uses the right one, then try again")
+    sample = fit_duration(boost_quiet(loudest_window(audio, rate, CHECKIN_SECONDS)), rate, CHECKIN_SECONDS)
     # Register the voice with the GPU audio service: it stores the voice embedding so the
     # mic chunks can be matched to this person (speaker_id = participant.id).
     try:
         await session.services.audio.register_speaker(session.conversation_id, participant.id, sample)
     except AudioServiceError as e:
+        if "seconds of speech" in str(e):
+            raise HTTPException(422, "we didn't hear enough speech. Talk without pausing, closer to the microphone")
         raise HTTPException(422, f"voice calibration failed: {e}")
     # The saving is not needed anywhere else. Therefore, the saving can be removed for privacy concerns in the long term. Mostly used for debugging and testing.
     # save_voice_sample(session, participant, raw, audio_file.filename, to_wav_bytes(sample, rate)) 

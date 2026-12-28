@@ -63,6 +63,26 @@ def from_wav_bytes(data: bytes, target_rate: int) -> np.ndarray:
     audio, rate = sf.read(io.BytesIO(data), dtype="float32", always_2d=True)
     return resample(audio.mean(axis=1), rate, target_rate)
 
+def loudest_window(audio: np.ndarray, rate: int, seconds: float) -> np.ndarray:
+    """The `seconds` with the most sound, so a late start or a pause at the end doesn't matter."""
+    n, step = int(round(seconds * rate)), rate // 10
+    if len(audio) <= n:
+        return audio
+    level = np.minimum(np.abs(audio), np.percentile(np.abs(audio), 90))  # one loud click must not win
+    total = np.concatenate([[0.0], np.cumsum(level, dtype=np.float64)])
+    starts = np.arange(0, len(audio) - n + 1, step)
+    best = int(starts[np.argmax(total[starts + n] - total[starts])])
+    return audio[best : best + n]
+
+
+def boost_quiet(audio: np.ndarray, target: float = 0.5, max_gain: float = 20.0) -> np.ndarray:
+    """Raise a quiet recording to a normal level. Louder ones are left alone."""
+    level = float(np.percentile(np.abs(audio), 99.5)) if len(audio) else 0.0
+    if level == 0.0 or level >= target:
+        return audio
+    return np.clip(audio * min(target / level, max_gain), -1.0, 1.0).astype(np.float32)
+
+
 # Voice check in is cut to exactly 5 s (4.5-5.5 s is accepted). The GPU audio service expects a fixed-length sample.
 def fit_duration(audio: np.ndarray, rate: int, seconds: float) -> np.ndarray:
     """Trim or zero-pad to exactly `seconds` (voice check-in must be 4.5-5.5 s)."""
