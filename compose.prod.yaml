@@ -15,7 +15,6 @@ services:
       STT_BACKEND: groq
       TRANSLATOR_BACKEND: azure
       PARTIAL_TRANSCRIPTS: "false"
-      REQUIRE_ACCESS_CODE: "true"   # won't start without ACCESS_CODE in backend/.env
     volumes:
       - tts_cache:/app/tts_cache
     networks: [app_net]
