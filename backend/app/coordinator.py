@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 MAX_HEADER = 1024  # bytes; the JSON header is ~50
+MAX_WAV_BYTES = 400_000  # a 5 s chunk is about 160 KB
+MAX_CHUNK_S = 6.0
 RUN_GAP_S = 1.0  # spacing between two mic runs on the session timeline
 
 
@@ -61,11 +63,16 @@ class ChunkCoordinator:
     def handle(self, data: bytes) -> None:
         """One binary WebSocket message: decode, save, queue for the GPU."""
         meta, wav = parse_envelope(data)
+        if len(wav) > MAX_WAV_BYTES:
+            raise ChunkError("chunk is too large")
         rate = self.session.services.settings.sample_rate
         try:
             audio = from_wav_bytes(wav, rate)
         except Exception as e:
             raise ChunkError(f"could not decode chunk {meta['index']}: {e}") from e
+
+        if len(audio) > MAX_CHUNK_S * rate:
+            raise ChunkError("chunk is too long")
 
         offset = self._base + meta["start"]
         end = offset + len(audio) / rate

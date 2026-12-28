@@ -29,6 +29,8 @@ function toBubble(u: Utterance, reader: Participant, people: Participant[]): Bub
     speaker: speaker?.slot ?? null, // null = voice not recognised yet
     text: u.translations[reader.language] ?? u.text, // fall back to the original
     status: u.status,
+    original: { text: u.text, language: u.source_language },
+    translation: { text: u.translations[reader.language] ?? "", language: reader.language },
     time: u.created_at,
   };
 }

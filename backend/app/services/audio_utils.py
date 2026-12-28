@@ -16,6 +16,8 @@ def pcm16_to_float(data: bytes) -> np.ndarray:
 def resample(audio: np.ndarray, src_rate: int, dst_rate: int) -> np.ndarray:
     if src_rate == dst_rate:
         return audio
+    if not 8_000 <= src_rate <= 192_000:  # a fake rate could blow the result up to gigabytes
+        raise ValueError(f"unsupported sample rate {src_rate}")
     g = gcd(src_rate, dst_rate)
     return resample_poly(audio, dst_rate // g, src_rate // g).astype(np.float32)
 

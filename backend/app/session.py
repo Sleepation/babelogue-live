@@ -12,6 +12,7 @@ import asyncio #For asynchronous programming, allows concurrent execution of tas
 import logging
 import time
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass, field
 
 from fastapi import WebSocket
@@ -31,6 +32,13 @@ from .services.tts import AzureTTS
 from .services.utterances import UNKNOWN, OpenUtterance, UtteranceBuilder
 
 log = logging.getLogger(__name__)
+
+
+IDLE_CLOSE_CODE = 4408  # tells the page not to reconnect (see socket.ts)
+
+
+class TooManySessions(RuntimeError):
+    pass
 
 
 def now_ms() -> float:
@@ -65,6 +73,17 @@ class Session:
         self._tasks: set[asyncio.Task] = set()
         self._closed: set[str] = set()  # utterance ids already finalizing/finalized
         self._partial_busy: set[str] = set()  # utterance ids with a partial transcription running
+        self.last_active = self.last_connected = time.monotonic()
+
+    def touch(self) -> None:
+        """Someone spoke, typed or checked in: the session is in use."""
+        self.last_active = time.monotonic()
+
+    def expired(self) -> bool:
+        s, now = self.services.settings, time.monotonic()
+        if self.clients:
+            self.last_connected = now
+        return now - self.last_connected > s.abandoned_session_s or now - self.last_active > s.idle_session_s
 
     # ---------- participants ----------
 
@@ -74,6 +93,7 @@ class Session:
 
     async def add_participant(self, p: Participant) -> None:
         self.participants[p.id] = p
+        self.touch()
         await self.broadcast(ParticipantJoinedOut(participant=p))
 
     async def remove_participant(self, pid: str) -> None:
@@ -221,12 +241,13 @@ class Session:
             log.error("utterance task failed", exc_info=task.exception())
 
     # ---------- session shutdown ----------
-    async def close(self) -> None:
+    async def close(self, code: int = 1000) -> None:
         self._worker.cancel()
         for t in list(self._tasks):
             t.cancel()
         for ws in list(self.clients):
-            await ws.close()
+            with suppress(Exception):  # already gone
+                await ws.close(code=code)
         await self.services.audio.end_conversation(self.conversation_id)
 
 
@@ -234,9 +255,28 @@ class SessionManager:
     def __init__(self, services: Services):
         self.services = services
         self.sessions: dict[str, Session] = {}
+        self._creating = 0  # sessions waiting for the audio service
+        self._cleaner = asyncio.create_task(self._end_expired())
+
+    async def _end_expired(self) -> None:
+        while True:
+            await asyncio.sleep(min(30, self.services.settings.abandoned_session_s))
+            for session in list(self.sessions.values()):
+                if session.expired():
+                    log.info("ending unused session %s", session.id)
+                    try:
+                        await self.end(session.id, IDLE_CLOSE_CODE)
+                    except Exception:
+                        log.exception("could not end session cleanly")
 
     async def create(self) -> Session:
-        conversation_id = await self.services.audio.create_conversation()
+        if len(self.sessions) + self._creating >= self.services.settings.max_sessions:
+            raise TooManySessions
+        self._creating += 1
+        try:
+            conversation_id = await self.services.audio.create_conversation()
+        finally:
+            self._creating -= 1
         session = Session(id=uuid.uuid4().hex[:8], conversation_id=conversation_id, services=self.services)
         self.sessions[session.id] = session
         return session
@@ -244,13 +284,14 @@ class SessionManager:
     def get(self, session_id: str) -> Session | None:
         return self.sessions.get(session_id)
 
-    async def end(self, session_id: str) -> bool:
+    async def end(self, session_id: str, code: int = 1000) -> bool:
         session = self.sessions.pop(session_id, None)
         if session is None:
             return False
-        await session.close()
+        await session.close(code)
         return True
 
     async def close_all(self) -> None:
+        self._cleaner.cancel()
         for sid in list(self.sessions):
             await self.end(sid)

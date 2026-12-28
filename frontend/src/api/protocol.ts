@@ -5,7 +5,12 @@
 //                     text frames   = JSON ClientMessage
 //   server -> client: text frames   = JSON ServerMessage
 //
+//   close codes: 4401 access code required, 4404 session not found, 4408 ended after inactivity,
+//                4429 too many connections
+//
 // REST
+//   GET    /api/access                                   -> AccessStatus
+//   POST   /api/access    (JSON: code)                   -> AccessStatus + cookie
 //   POST   /api/sessions                                 -> SessionCreated
 //   DELETE /api/sessions/{id}
 //   POST   /api/sessions/{id}/participants  (multipart: name, language, audio_file ~5 s) -> Participant
@@ -40,6 +45,10 @@ export interface Utterance {
 
 export interface SessionCreated {
   session_id: string
+}
+
+export interface AccessStatus {
+  granted: boolean // false = ask the visitor for the access code
 }
 
 // ---------- client -> server ----------

@@ -6,6 +6,8 @@ import type { ClientMessage, ServerMessage } from './protocol'
 
 const RETRY_MS = 1500
 const SESSION_NOT_FOUND = 4404 // close code from the backend (sessions live in memory: lost on restart)
+const ACCESS_REQUIRED = 4401 // close code from the backend (the access code changed)
+const SESSION_IDLE = 4408 // close code from the backend (nobody used the session for a while)
 const TOO_MANY_CONNECTIONS = 4429 // close code from the backend (too many WebSocket connections)
 
 export class SessionSocket {
@@ -61,9 +63,12 @@ export class SessionSocket {
     }
     ws.onclose = (e) => {
       if (this.closed) return
-      if (e.code === SESSION_NOT_FOUND) {
+      if (e.code === SESSION_NOT_FOUND || e.code === ACCESS_REQUIRED) {
         this.closed = true // retrying can't help
         this.onSessionGone()
+      } else if (e.code === SESSION_IDLE) {
+        this.closed = true // reconnecting would keep an unused session open
+        this.onMessage({ type: 'error', message: 'This session ended after inactivity. Reload the page to start again.' })
       } else if (e.code === TOO_MANY_CONNECTIONS) {
         this.closed = true // stop retrying
         this.onMessage({ type: 'error', message: 'Too many people are connected. Try again later.' })

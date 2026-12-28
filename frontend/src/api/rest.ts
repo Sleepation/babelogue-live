@@ -1,5 +1,5 @@
 // REST calls to the FastAPI backend (proxied by Vite: /api -> localhost:8000???).
-import type { Participant, SessionCreated } from './protocol'
+import type { AccessStatus, Participant, SessionCreated } from './protocol'
 
 /** Turn a failed response into a readable message (FastAPI puts it in `detail`). */
 async function fail(res: Response, what: string): Promise<never> {
@@ -11,6 +11,23 @@ async function fail(res: Response, what: string): Promise<never> {
     /* not JSON */
   }
   throw new Error(`${what}: ${detail}`)
+}
+
+/** True if this browser already entered the access code (or the backend doesn't ask for one). */
+export async function hasAccess(): Promise<boolean> {
+  const res = await fetch('/api/access')
+  if (!res.ok) await fail(res, 'Could not reach the server')
+  return ((await res.json()) as AccessStatus).granted
+}
+
+/** Send the access code; the backend answers with a cookie. Throws if the code is wrong. */
+export async function enterCode(code: string): Promise<void> {
+  const res = await fetch('/api/access', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  })
+  if (!res.ok) await fail(res, 'Access denied')
 }
 
 /** Create a conversation session. All four people share it on this one device. */

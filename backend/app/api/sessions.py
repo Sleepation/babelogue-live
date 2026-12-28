@@ -6,13 +6,15 @@ from pathlib import Path
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile #API router for managing sessions, participants, and transcripts in a FastAPI application. It provides endpoints for creating and ending sessions, checking in participants with voice samples, and retrieving the transcript log of finalized utterances.
 #Router handles http requests related to sessions, participants, and transcripts. It provides endpoints for creating and ending sessions, checking in participants with voice samples, and retrieving the transcript log of finalized utterances.
 
+from ..access import access_of, check_rate, visitor
 from ..schemas import Participant, SessionCreated, Utterance
 from ..services.audio_service import AudioServiceError
 from ..services.audio_utils import decode_any, fit_duration, to_wav_bytes
-from ..session import Session, SessionManager
+from ..session import Session, SessionManager, TooManySessions
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
+MAX_UPLOAD_BYTES = 2_000_000  # a 10 s check-in .wav is about 320 KB
 CHECKIN_SECONDS = 5.0  # the recording is padded/trimmed to exactly this length
 
 
@@ -30,8 +32,11 @@ def get_session(request: Request, session_id: str) -> Session:
 #Posts the Request to create a session and returns the session id
 @router.post("", response_model=SessionCreated)
 async def create_session(request: Request):
+    check_rate(access_of(request).new_sessions, visitor(request))
     try:
         session = await manager(request).create()
+    except TooManySessions:
+        raise HTTPException(503, "the demo is busy, please try again in a few minutes")
     except AudioServiceError as e:
         raise HTTPException(502, str(e))
     return SessionCreated(session_id=session.id)
@@ -53,13 +58,16 @@ async def check_in(
     audio_file: UploadFile = ...,
 ):
     """Voice check-in: ~5 s voice sample + preferred language. Assigns the participant a color slot."""
+    check_rate(access_of(request).check_ins, visitor(request))
     session = get_session(request, session_id)
     slot = session.free_slot()
     if slot is None:
         raise HTTPException(409, "session is full (max 4 participants)")
 
     rate = session.services.settings.sample_rate
-    raw = await audio_file.read()
+    raw = await audio_file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "recording is too large")
     try:
         audio = decode_any(raw, rate)
     except Exception as e:

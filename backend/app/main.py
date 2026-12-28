@@ -3,10 +3,11 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware #Cross Origin Resource Sharing (CORS) is a security feature implemented by web browsers that restricts web pages from making requests to a different domain than the one that served the web page. This is done to prevent malicious websites from accessing sensitive data on other domains without the user's consent.
 
-from .api import sessions, tts, ws
+from .access import AccessControl, require_access
+from .api import access, sessions, tts, ws
 from .config import get_settings
 from .services.audio_service import AudioServiceClient
 from .services.transcriber import build_transcriber, GroqTranscriber
@@ -21,6 +22,7 @@ log = logging.getLogger("babelogue")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    app.state.access = AccessControl(settings)  # first: fails fast if a public server has no code
     # Models load once here, not per request.
     services = Services(
         settings=settings,
@@ -44,9 +46,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Babelogue", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_origins,
                    allow_methods=["*"], allow_headers=["*"])
-app.include_router(sessions.router)
-app.include_router(tts.router)
-app.include_router(ws.router)
+app.include_router(access.router)
+app.include_router(sessions.router, dependencies=[Depends(require_access)])
+app.include_router(tts.router, dependencies=[Depends(require_access)])
+app.include_router(ws.router)  # checks the access code itself: it answers with a close code
 
 
 ## Returns the status of the audio service, speech-to-text backend, translation service, and the number of active sessions.

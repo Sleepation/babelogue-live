@@ -7,6 +7,8 @@ WebSocket  /ws/{session_id}
     * JSON text frames: ClientMessage below ({"type": "flush"} when the mic turns off)
   server -> client
     * JSON text frames: ServerMessage below
+    * close codes: 4401 access code required, 4404 session not found, 4408 ended after inactivity,
+      4429 too many connections
 """
 
 from typing import Annotated, Literal
@@ -121,6 +123,14 @@ ServerMessage = (
 
 class SessionCreated(BaseModel):
     session_id: str
+
+
+class AccessIn(BaseModel):
+    code: str = Field(min_length=1, max_length=100)
+
+
+class AccessStatus(BaseModel):
+    granted: bool  # False = ask the visitor for the access code
 
 
 class TTSRequest(BaseModel):

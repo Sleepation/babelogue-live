@@ -16,6 +16,17 @@ class Settings(BaseSettings):
     max_ws_per_session: int = 5  # browsers connected to one conversation
     max_ws_total: int = 10  # browsers connected across all conversations
 
+    # --- Access code and usage limits (see access.py) ---
+    access_code: str = ""  # empty = no code asked (local development)
+    require_access_code: bool = False  # True on a public server: refuse to start without a code
+    max_sessions: int = 5  # conversations open at the same time
+    max_new_sessions_per_hour: int = 15  # per visitor
+    abandoned_session_s: float = 300  # end a session this long after its last browser left
+    idle_session_s: float = 1800  # end a session with no speech, text or check-in for this long
+    daily_audio_minutes: float = 120  # mic audio transcribed per day, all visitors together
+    daily_text_chars: int = 20_000  # typed characters translated per day
+    daily_tts_chars: int = 15_000  # characters read aloud per day (Azure F0: 500k per month)
+
 
     # --- Audio processing service (the GPU box, see API_PCGPU.md) ---
     audio_service_url: str = "http://localhost:8001"

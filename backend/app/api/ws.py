@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from pydantic import TypeAdapter, ValidationError
 
+from ..access import access_of
 from ..coordinator import ChunkError
 from ..schemas import ClientMessage, ErrorOut, FlushIn, SpeakerReassignIn, TextMessageIn
 
@@ -15,6 +16,11 @@ _client_message = TypeAdapter(ClientMessage)
 
 @router.websocket("/ws/{session_id}")
 async def session_socket(ws: WebSocket, session_id: str):
+    access = access_of(ws)
+    if not access.granted(ws):
+        await ws.accept()  # accept first, for the same reason as below
+        await ws.close(code=4401, reason="access code required")
+        return
     session = ws.app.state.sessions.get(session_id)
     if session is None:
         # Accept first: a close before accepting reaches the browser as a plain 403/1006,
@@ -41,7 +47,12 @@ async def session_socket(ws: WebSocket, session_id: str):
                 break
             if (data := frame.get("bytes")) is not None:
                 try:
+                    if not access.chunks.allow(session.id):
+                        raise ChunkError("too much audio at once, please slow down")
+                    if not access.daily_audio_s.spend(settings.hop_seconds):  # new audio per chunk
+                        raise ChunkError("the daily speech limit is reached, please come back tomorrow")
                     session.coordinator.handle(data)
+                    session.touch()
                 except ChunkError as e:
                     await ws.send_text(ErrorOut(message=str(e)).model_dump_json())
             elif (text := frame.get("text")) is not None:
@@ -51,6 +62,10 @@ async def session_socket(ws: WebSocket, session_id: str):
                     await ws.send_text(ErrorOut(message=f"bad message: {e.errors()[0]['msg']}").model_dump_json())
                     continue
                 if isinstance(msg, TextMessageIn):
+                    if not access.texts.allow(session.id) or not access.daily_text_chars.spend(len(msg.text)):
+                        await ws.send_text(ErrorOut(message="message limit reached, please try again later").model_dump_json())
+                        continue
+                    session.touch()
                     await session.add_text_message(msg.participant_id, msg.text)
                 elif isinstance(msg, SpeakerReassignIn):
                     await session.reassign(msg.utterance_id, msg.participant_id)
