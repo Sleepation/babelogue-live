@@ -3,6 +3,7 @@ import { SoundWaves } from './SoundWaves'
 import { blobToWav } from '../audio/wav'
 
 const RECORD_SECONDS = 10
+const READY_SECONDS = 3 // countdown with the mic already on, so the first words aren't lost
 
 // Languages the person can pick as their preferred language
 export const LANGUAGES = [
@@ -27,7 +28,7 @@ interface VoiceCalibrationProps {
   onCancel: () => void
 }
 
-type Step = 'idle' | 'recording' | 'done' | 'saving'
+type Step = 'idle' | 'ready' | 'recording' | 'done' | 'saving'
 
 /**
  * Pop-up shown by the "+" button. The new person records 5 seconds of their
@@ -54,12 +55,15 @@ export function VoiceCalibration({ onComplete, onCancel }: VoiceCalibrationProps
   // Also release if the pop-up closes mid-recording
   useEffect(() => releaseMic, [])
 
+  const recording = step === 'recording'
+  const busy = recording || step === 'ready' || step === 'saving'
+
   // Escape closes the pop-up (except mid-recording)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && step !== 'recording' && step !== 'saving' && onCancel()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onCancel()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [step, onCancel])
+  }, [busy, onCancel])
 
   const record = async () => {
     setError(null)
@@ -86,6 +90,20 @@ export function VoiceCalibration({ onComplete, onCancel }: VoiceCalibrationProps
 
     micRef.current = mic
     setStream(mic)
+    setStep('ready')
+    setSecondsLeft(READY_SECONDS)
+    let wait = READY_SECONDS
+    timer.current = window.setInterval(() => {
+      wait -= 1
+      setSecondsLeft(wait)
+      if (wait <= 0) {
+        clearInterval(timer.current)
+        startRecorder(recorder)
+      }
+    }, 1000)
+  }
+
+  const startRecorder = (recorder: MediaRecorder) => {
     setStep('recording')
     setSecondsLeft(RECORD_SECONDS)
     recorder.start()
@@ -116,9 +134,6 @@ export function VoiceCalibration({ onComplete, onCancel }: VoiceCalibrationProps
     }
   }
 
-  const recording = step === 'recording'
-  const busy = recording || step === 'saving'
-
   return (
     <div className="modal-backdrop" onClick={() => !busy && onCancel()}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="calib-title" onClick={(e) => e.stopPropagation()}>
@@ -147,7 +162,7 @@ export function VoiceCalibration({ onComplete, onCancel }: VoiceCalibrationProps
           disabled={busy}
           aria-label={step === 'done' ? 'Record again' : 'Start recording'}
         >
-          {recording ? (
+          {recording || step === 'ready' ? (
             <span className="text-xl font-bold">{secondsLeft}</span>
           ) : (
             <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -160,7 +175,7 @@ export function VoiceCalibration({ onComplete, onCancel }: VoiceCalibrationProps
         <SoundWaves stream={stream} width={240} height={48} />
 
         <p className="min-h-5 text-sm" aria-live="polite">
-          {error ?? (recording ? `Recording… ${secondsLeft}s left` : step === 'saving' ? 'Saving your voice…' : step === 'done' ? '✓ Voice recorded. Press the mic to redo it.' : 'Press the mic to start')}
+          {error ?? (step === 'ready' ? `Get ready… speak in ${secondsLeft}` : recording ? `Speak now! ${secondsLeft}s left` : step === 'saving' ? 'Saving your voice…' : step === 'done' ? '✓ Voice recorded. Press the mic to redo it.' : 'Press the mic to start')}
         </p>
 
         <div className="flex w-full justify-end gap-2">
