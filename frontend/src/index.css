@@ -177,17 +177,6 @@
     border-left-style: solid;
   }
 
-  /* Small buttons under a final message: read it aloud */
-  .listen-button {
-    padding: 0.125rem 0.625rem;
-    border-radius: 9999px;
-    border: 1px solid var(--bubble-accent, var(--app-border));
-    font-size: 0.75rem;
-  }
-  .listen-button:hover {
-    background-color: var(--app-hover);
-  }
-
   /* Full-height vertical screen shell for the main view */
   .screen-shell {
     display: flex;

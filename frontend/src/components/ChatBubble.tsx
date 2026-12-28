@@ -1,6 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
-import { speak } from '../audio/speak'
-import { LANGUAGES } from './VoiceCalibration'
+import { useEffect, useRef } from 'react'
 
 /** Speaker slot 1-4 → red, blue, yellow, green (colors live in index.css). */
 export type SpeakerSlot = 1 | 2 | 3 | 4
@@ -11,32 +9,6 @@ export interface BubbleMessageProps {
   text: string
   status: 'live' | 'final' // live = still talking, final = stopped talking
   time?: number // ms timestamp, shown once the message is final
-  original?: Speech // what was said, in the language it was said in
-  translation?: Speech // the same message in the reader's language
-}
-
-/** Text that can be read aloud. */
-interface Speech {
-  text: string
-  language: string | null
-}
-
-/** Button that reads one version of the message aloud. Hidden if there is no voice for its language. */
-function ListenButton({ speech, label }: { speech: Speech; label: string }) {
-  const [state, setState] = useState<'idle' | 'playing' | 'failed'>('idle')
-  const { text, language } = speech
-  const name = LANGUAGES.find((l) => l.code === language)?.name
-  if (!text || !language || !name) return null
-
-  const play = () => {
-    setState('playing')
-    speak(text, language).then(() => setState('idle'), () => setState('failed'))
-  }
-  return (
-    <button type="button" className="listen-button" onClick={play} aria-label={`Listen to the ${label} in ${name}`}>
-      {state === 'playing' ? '🔊' : state === 'failed' ? '⚠ Retry' : '▶'} {name}
-    </button>
-  )
 }
 
 /**
@@ -64,14 +36,6 @@ export function ChatBubble({ message: m }: { message: BubbleMessageProps }) {
       <div className={`bubble ${live ? 'bubble-live' : 'bubble-final'}`} aria-live={live ? 'polite' : 'off'}>
         <span className="text-xs opacity-60">{live ? 'speaking…' : time}</span>
         <p className="bubble-text mt-0.5 whitespace-pre-wrap break-words">{m.text}</p>
-        {!live && (
-          <div className="mt-1 flex flex-wrap gap-2">
-            {m.translation && <ListenButton speech={m.translation} label="translation" />}
-            {m.original && m.original.language !== m.translation?.language && (
-              <ListenButton speech={m.original} label="original" />
-            )}
-          </div>
-        )}
       </div>
     </div>
   )
